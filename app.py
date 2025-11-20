@@ -15,16 +15,32 @@ FOLDER_ID = "1FWTWkHISKBjpmAgiVzhi7SPmf11gVuZ0SP-8l5qWVUW67b_o3LWPBz9B1wPqI1vFL4
 SERVICE_ACCOUNT_FILE = 'secrets.json'
 
 # ---------------------------------------------------------
-# DRIVE CONNECTION
+# DRIVE CONNECTION 
 # ---------------------------------------------------------
 def get_drive_service():
-    if not os.path.exists(SERVICE_ACCOUNT_FILE):
-        st.error("Error: 'secrets.json' file not found!")
+    # 1. First, look at the Secret Keys in Streamlit Cloud's (Secrets)
+    if "gcp_service_account" in st.secrets:
+        try:
+            creds = service_account.Credentials.from_service_account_info(
+                st.secrets["gcp_service_account"],
+                scopes=['https://www.googleapis.com/auth/drive']
+            )
+            return build('drive', 'v3', credentials=creds)
+        except Exception as e:
+            st.error(f"Secrets Error: {e}")
+            return None
+
+    # 2. Otherwise, look at the json file on the local computer
+    elif os.path.exists(SERVICE_ACCOUNT_FILE):
+        creds = service_account.Credentials.from_service_account_file(
+            SERVICE_ACCOUNT_FILE, scopes=['https://www.googleapis.com/auth/drive']
+        )
+        return build('drive', 'v3', credentials=creds)
+    
+    # 3.  If neither is present, an error occurs
+    else:
+        st.error("Authentication Error: No 'secrets.json' found locally and no secrets configured in Streamlit Cloud.")
         return None
-    creds = service_account.Credentials.from_service_account_file(
-        SERVICE_ACCOUNT_FILE, scopes=['https://www.googleapis.com/auth/drive']
-    )
-    return build('drive', 'v3', credentials=creds)
 
 # ---------------------------------------------------------
 # MAIN APP & LOGIC
@@ -94,11 +110,8 @@ if service:
                     
                     filtered_df = final_df[final_df['event_size'] == selected_event].copy()
                     
-                    # --- EKSEN AYARLARI (AXIS SETTINGS) ---
-                    # Maksimum CPU sayısını tam olarak alıyoruz (fazlalık eklemeden)
+                    # --- AXIS SETTINGS ---
                     real_max_cpu = filtered_df['NumCPU'].max()
-                    
-                    # Y ekseni için biraz boşluk bırakalım ki grafik tavana yapışmasın
                     max_time = filtered_df['Wall_Time(s)'].max() * 1.05
                     max_speedup = filtered_df['Speedup_Wall'].max() * 1.05
 
@@ -111,11 +124,9 @@ if service:
                     chart_wall = alt.Chart(filtered_df).mark_line(point=True).encode(
                         x=alt.X('NumCPU', 
                                 axis=alt.Axis(tickMinStep=1, title='Number of CPUs (Cores)'), 
-                                # domain=[1, real_max_cpu] -> 1'den başla, tam max değerde bitir.
                                 scale=alt.Scale(domain=[1, real_max_cpu], nice=False)), 
                         y=alt.Y('Wall_Time(s)', 
                                 title='Time (seconds)',
-                                # Y ekseni 0'dan başlayabilir
                                 scale=alt.Scale(domain=[0, max_time], nice=True)), 
                         color='Model',
                         tooltip=['Model', 'NumCPU', 'Wall_Time(s)']
@@ -132,11 +143,9 @@ if service:
                     chart_speedup = alt.Chart(filtered_df).mark_line(point=True).encode(
                         x=alt.X('NumCPU', 
                                 axis=alt.Axis(tickMinStep=1, title='Number of CPUs (Cores)'),
-                                # domain=[1, real_max_cpu] -> 1'den başla, tam max değerde bitir.
                                 scale=alt.Scale(domain=[1, real_max_cpu], nice=False)), 
                         y=alt.Y('Speedup_Wall', 
                                 title='Speedup Factor',
-                                # Speedup da mantıken 1'den veya 0'dan başlayabilir
                                 scale=alt.Scale(domain=[0, max_speedup], nice=True)), 
                         color='Model',
                         tooltip=['Model', 'NumCPU', 'Speedup_Wall']
